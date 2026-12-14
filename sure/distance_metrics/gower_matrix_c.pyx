@@ -6,9 +6,9 @@ cimport numpy
 cimport cython
 
 cdef numpy.ndarray[numpy.float32_t, ndim=1] gower_row(
-    numpy.ndarray[numpy.uint8_t, ndim=1] x_categoricals, 
+    numpy.ndarray[numpy.uint32_t, ndim=1] x_categoricals, 
     numpy.ndarray[numpy.float32_t, ndim=1] x_numericals, 
-    numpy.ndarray[numpy.uint8_t, ndim=2] Y_categoricals,
+    numpy.ndarray[numpy.uint32_t, ndim=2] Y_categoricals,
     numpy.ndarray[numpy.float32_t, ndim=2] Y_numericals, 
     numpy.ndarray[numpy.float32_t, ndim=1] numericals_ranges,
     numpy.float32_t features_weight_sum
@@ -35,9 +35,9 @@ cdef numpy.ndarray[numpy.float32_t, ndim=1] gower_row(
 @cython.boundscheck(False) # turn off bounds-checking for entire function
 @cython.wraparound(False)  # turn off negative index wrapping for entire function
 def gower_matrix_c(
-    numpy.ndarray[numpy.uint8_t, ndim=2] X_categorical,
+    numpy.ndarray[numpy.uint32_t, ndim=2] X_categorical,
     numpy.ndarray[numpy.float32_t, ndim=2] X_numerical,
-    numpy.ndarray[numpy.uint8_t, ndim=2] Y_categorical,
+    numpy.ndarray[numpy.uint32_t, ndim=2] Y_categorical,
     numpy.ndarray[numpy.float32_t, ndim=2] Y_numerical,
     numpy.ndarray[numpy.float32_t, ndim=1] numericals_ranges,
     numpy.float32_t features_weight_sum,

@@ -15,8 +15,14 @@ from ..report_generator.report_generator import _save_to_json
 
 from sure import _drop_cols
 
-pyximport.install(setup_args={"include_dirs": np.get_include()})
-from sure.distance_metrics.gower_matrix_c import gower_matrix_c
+try:
+    # the routine compiled when the package was built
+    from sure.distance_metrics.gower_matrix_c import gower_matrix_c
+except ImportError:
+    # a source checkout: compile it now. pyximport keeps what it compiles in one
+    # folder per user (~/.pyxbld), shared by every copy of SURE on the machine.
+    pyximport.install(setup_args={"include_dirs": np.get_include()})
+    from sure.distance_metrics.gower_matrix_c import gower_matrix_c
 
 
 def _polars_to_pandas(dataframe: pl.DataFrame | pl.LazyFrame):
@@ -42,11 +48,11 @@ def _gower_matrix(
     Parameters
     ----------
     X_categorical : np.ndarray
-        2D array containing only the categorical features of the X dataframe as uint8 values, shape (x_rows, cat_features).
+        2D array containing only the categorical features of the X dataframe as uint32 values, shape (x_rows, cat_features).
     X_numerical : np.ndarray
         2D array containing only the numerical features of the X dataframe as float32 values, shape (x_rows, num_features).
     Y_categorical : np.ndarray
-        2D array containing only the categorical features of the Y dataframe as uint8 values, shape (y_rows, cat_features).
+        2D array containing only the categorical features of the Y dataframe as uint32 values, shape (y_rows, cat_features).
     Y_numerical : np.ndarray
         2D array containing only the numerical features of the Y dataframe as float32 values, shape (y_rows, num_features).
     numericals_ranges : np.ndarray
@@ -193,11 +199,11 @@ def distance_to_closest_record(
 
     # Perform label encoding on categorical features of X and Y
     if categorical_features.any():
-        # Encoded as int64 and then cast: NumPy 2 refuses to write the -1 of an
-        # unknown or missing value into uint8 directly. The cast keeps what
-        # NumPy 1 did (-1 becomes 255).
-        # TODO: codes above 255 wrap, so a column with more than 256 values has
-        # collisions; widening the compiled routine's type is a separate change.
+        # Category codes are 32-bit: in 8 bits the codes above 255 wrapped, so two
+        # different values of a column with more than 256 of them could compare
+        # equal and the distance came out too small. Encoded as int64 and then
+        # cast, because NumPy 2 refuses to write the -1 of an unknown or missing
+        # value into an unsigned type directly.
         encoder = OrdinalEncoder(
             handle_unknown='use_encoded_value', 
             dtype="int64", 
@@ -207,12 +213,12 @@ def distance_to_closest_record(
 
         # Apply the encoder on all categorical columns at once
         # Categorical feature matrix of X (num_rows_X x num_cat_feat)
-        X_categorical = encoder.fit_transform(X_categorical).astype("uint8")
+        X_categorical = encoder.fit_transform(X_categorical).astype("uint32")
         # Categorical feature matrix of Y (num_rows_Y x num_cat_feat)
-        Y_categorical = encoder.transform(Y_categorical).astype("uint8")
+        Y_categorical = encoder.transform(Y_categorical).astype("uint32")
     else:
-        X_categorical = X_categorical.astype("uint8")
-        Y_categorical = Y_categorical.astype("uint8")   
+        X_categorical = X_categorical.astype("uint32")
+        Y_categorical = Y_categorical.astype("uint32")   
 
     # Numerical feature matrix of X (num_rows_X x num_num_feat)
     X_numerical = X[:, np.logical_not(categorical_features)].astype("float32")

@@ -62,8 +62,12 @@ def get_extensions_paths(root_dir, exclude_files):
                 continue
 
             if os.path.splitext(filename)[1] == ".pyx":
+                # Named after the module, not after its folder: named
+                # "sure.distance_metrics" the compiled routine could not be
+                # imported as sure.distance_metrics.gower_matrix_c, and it was
+                # compiled again by pyximport on every user's machine.
                 file_path = Extension(
-                    root.replace("/", ".").replace("\\", "."),
+                    os.path.splitext(file_path)[0].replace("/", ".").replace("\\", "."),
                     [file_path],
                     include_dirs=[np.get_include()],
                 )
