@@ -39,6 +39,16 @@ def _to_numpy(data):
         print("The dataframe must be a Polars LazyFrame or a Pandas DataFrame")
         return
     
+def _with_ground_truth(y, predictions: pd.DataFrame) -> pd.DataFrame:
+    """Put the targets, whatever type they came in, as a first column named
+    'Ground truth' beside the models' predictions."""
+    if isinstance(y, pl.LazyFrame):
+        y = y.collect()
+    if isinstance(y, (pl.DataFrame, pl.Series)):
+        y = y.to_pandas()
+    y = pd.DataFrame(np.asarray(y).reshape(len(predictions), -1)[:, 0], columns=["Ground truth"])
+    return pd.concat([y, predictions.reset_index(drop=True)], axis=1)
+
 def _drop_cols(synth, real):
     ''' This function returns the real dataset without the columns that are not present in the synthetic one
     '''
@@ -316,17 +326,8 @@ def compute_utility_metrics_class(
          delta = pl.from_numpy(delta)
 
     if predictions:
-        if isinstance(y_train, (pl.DataFrame, pl.LazyFrame, pl.Series)):
-            y_train = y_train.to_pandas()
-            y_synth = y_synth.to_pandas()
-        elif isinstance(y_train, np.ndarray):
-            y_train = pd.DataFrame(y_train)
-            y_synth = pd.DataFrame(y_synth)
-
-        pred_train = pd.concat([y_train,pred_train], axis=1)
-        pred_train.columns.values[0] = 'Ground truth'
-        pred_synth = pd.concat([y_synth,pred_synth], axis=1)
-        pred_synth.columns.values[0] = 'Ground truth'
+        pred_train = _with_ground_truth(y_train, pred_train)
+        pred_synth = _with_ground_truth(y_synth, pred_synth)
 
         if was_pl:
             pred_train = pl.from_pandas(pred_train)
@@ -421,24 +422,7 @@ def compute_utility_metrics_regr(
         _save_to_json("models_synth", models_synth, path_to_json)
         _save_to_json("models_delta", delta, path_to_json)
 
-    pred_train = pd.concat([y_train.to_pandas(),pred_train], axis=1)
-    pred_train.columns.values[0] = 'Ground truth'
-    pred_synth = pd.concat([y_synth.to_pandas(),pred_synth], axis=1)
-    pred_synth.columns.values[0] = 'Ground truth'
-
     # Transform the output DataFrames into the type used for the input DataFrames
-    if isinstance(y_train, (pl.DataFrame, pl.LazyFrame)):
-        y_train = y_train.to_pandas()
-        y_synth = y_synth.to_pandas()
-    elif isinstance(y_train, np.ndarray):
-        y_train = pd.DataFrame(y_train)
-        y_synth = pd.DataFrame(y_synth)
-
-    pred_train = pd.concat([y_train,pred_train], axis=1)
-    pred_train.columns.values[0] = 'Groud truth'
-    pred_synth = pd.concat([y_synth,pred_synth], axis=1)
-    pred_synth.columns.values[0] = 'Groud truth'    
-    
     if was_pl:
          models_train = pl.from_pandas(models_train)
          models_synth = pl.from_pandas(models_synth)
@@ -449,12 +433,15 @@ def compute_utility_metrics_regr(
          delta = pl.from_numpy(delta)
 
     if predictions:
+        pred_train = _with_ground_truth(y_train, pred_train)
+        pred_synth = _with_ground_truth(y_synth, pred_synth)
+
         if was_pl:
             pred_train = pl.from_pandas(pred_train)
             pred_synth = pl.from_pandas(pred_synth)
         elif was_np:
-            pred_train = pl.from_numpy(pred_train)
-            pred_synth = pl.from_numpy(pred_synth)
+            pred_train = pred_train.to_numpy()
+            pred_synth = pred_synth.to_numpy()
         return models_train, models_synth, delta, pred_train, pred_synth
     else:
         return models_train, models_synth, delta

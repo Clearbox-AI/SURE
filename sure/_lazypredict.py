@@ -133,6 +133,36 @@ def get_card_split(df, cols, n=11):
 # Helper class for performing classification
 
 
+def _roc_auc(pipe, X_test, y_test, y_pred):
+    """ROC AUC from the model's scores (probabilities, or the decision function),
+    one class against the rest when there are more than two. Computed from the
+    predicted labels it was the balanced accuracy under another name, and it
+    could not be computed at all when the labels were text. A model that gives
+    no scores falls back to its predicted labels, as before."""
+    classes = getattr(pipe, "classes_", None)
+    scores = None
+    if hasattr(pipe, "predict_proba"):
+        try:
+            scores = pipe.predict_proba(X_test)
+        except Exception:
+            scores = None
+    if scores is None and hasattr(pipe, "decision_function"):
+        try:
+            scores = pipe.decision_function(X_test)
+        except Exception:
+            scores = None
+    if scores is None or classes is None:
+        return roc_auc_score(y_test, y_pred)
+    scores = np.asarray(scores)
+    if len(classes) == 2:
+        if scores.ndim == 2:
+            scores = scores[:, 1]
+        return roc_auc_score(np.asarray(y_test).ravel() == classes[1], scores)
+    if scores.ndim != 2:
+        return roc_auc_score(y_test, y_pred)
+    return roc_auc_score(np.asarray(y_test).ravel(), scores, multi_class="ovr", labels=classes)
+
+
 class LazyClassifier:
     """
     This module helps in fitting to all the classification algorithms that are available in Scikit-learn
@@ -309,7 +339,7 @@ class LazyClassifier:
                 b_accuracy = balanced_accuracy_score(y_test, y_pred)
                 f1 = f1_score(y_test, y_pred, average="weighted")
                 try:
-                    roc_auc = roc_auc_score(y_test, y_pred)
+                    roc_auc = _roc_auc(pipe, X_test, y_test, y_pred)
                 except Exception as exception:
                     roc_auc = None
                     if self.ignore_warnings is False:
