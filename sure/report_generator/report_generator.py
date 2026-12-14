@@ -1,5 +1,5 @@
 import subprocess
-import pkg_resources
+from importlib.resources import files
 import sys
 
 import json
@@ -37,7 +37,7 @@ def report(df_real:  pd.DataFrame | pl.DataFrame | pl.LazyFrame,
         df_path_synth = tmpfile.name
         df_synth.to_pickle(df_path_synth)  # Save the DataFrame as a pickle file
 
-    report_path = pkg_resources.resource_filename('sure.report_generator', 'report_app.py')
+    report_path = str(files('sure.report_generator') / 'report_app.py')
     process = subprocess.run(['streamlit', 'run', report_path, df_path_real, df_path_synth, path_to_json])
     return process
 
