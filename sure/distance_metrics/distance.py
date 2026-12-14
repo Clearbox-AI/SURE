@@ -169,7 +169,9 @@ def distance_to_closest_record(
             raise TypeError("X and Y arrays have different number of columns.")
         
     # Get categorical features
-    categorical_features = np.array(X.dtypes)==pl.Utf8
+    # Every column that is not a number is categorical. Comparing the dtypes with
+    # pl.Utf8 only matched pandas' object columns; pandas 3 gives text its own dtype.
+    categorical_features = np.array([not pd.api.types.is_numeric_dtype(t) for t in X.dtypes])
 
     # Both datafrmaes are turned into numpy arrays
     if not isinstance(X, np.ndarray):
@@ -191,18 +193,23 @@ def distance_to_closest_record(
 
     # Perform label encoding on categorical features of X and Y
     if categorical_features.any():
+        # Encoded as int64 and then cast: NumPy 2 refuses to write the -1 of an
+        # unknown or missing value into uint8 directly. The cast keeps what
+        # NumPy 1 did (-1 becomes 255).
+        # TODO: codes above 255 wrap, so a column with more than 256 values has
+        # collisions; widening the compiled routine's type is a separate change.
         encoder = OrdinalEncoder(
             handle_unknown='use_encoded_value', 
-            dtype="uint8", 
+            dtype="int64", 
             unknown_value=-1, 
             encoded_missing_value=-1
         )
 
         # Apply the encoder on all categorical columns at once
         # Categorical feature matrix of X (num_rows_X x num_cat_feat)
-        X_categorical = encoder.fit_transform(X_categorical)
+        X_categorical = encoder.fit_transform(X_categorical).astype("uint8")
         # Categorical feature matrix of Y (num_rows_Y x num_cat_feat)
-        Y_categorical = encoder.transform(Y_categorical)
+        Y_categorical = encoder.transform(Y_categorical).astype("uint8")
     else:
         X_categorical = X_categorical.astype("uint8")
         Y_categorical = Y_categorical.astype("uint8")   
