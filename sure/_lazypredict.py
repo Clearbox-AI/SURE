@@ -48,6 +48,11 @@ removed_classifiers = [
 ]
 
 removed_regressors = [
+    # these two build a dense rows x rows matrix: 1.5 GB (KernelRidge) and more than
+    # 3 GB (GaussianProcessRegressor) on 7,800 training rows, four times that on twice
+    # the rows. GaussianProcessClassifier is left out of the classifiers for the same reason.
+    "GaussianProcessRegressor",
+    "KernelRidge",
     "TheilSenRegressor",
     "ARDRegression",
     "CCA",
@@ -83,6 +88,16 @@ REGRESSORS.append(("LGBMRegressor", lightgbm.LGBMRegressor))
 
 CLASSIFIERS.append(("XGBClassifier", xgboost.XGBClassifier))
 CLASSIFIERS.append(("LGBMClassifier", lightgbm.LGBMClassifier))
+
+# classifiers="quick" / regressors="quick": a baseline, a linear model and tree ensembles.
+# Their time and memory grow about linearly with the rows, so they fit tables that the
+# full list does not.
+_QUICK_CLASSIFIERS = ["DummyClassifier", "LogisticRegression", "RandomForestClassifier",
+                      "XGBClassifier", "LGBMClassifier"]
+_QUICK_REGRESSORS = ["DummyRegressor", "LinearRegression", "RandomForestRegressor",
+                     "HistGradientBoostingRegressor", "XGBRegressor", "LGBMRegressor"]
+QUICK_CLASSIFIERS = [est for est in CLASSIFIERS if est[0] in _QUICK_CLASSIFIERS]
+QUICK_REGRESSORS = [est for est in REGRESSORS if est[0] in _QUICK_REGRESSORS]
 # CLASSIFIERS.append(('CatBoostClassifier',catboost.CatBoostClassifier))
 
 numeric_transformer = Pipeline(
@@ -297,8 +312,10 @@ class LazyClassifier:
             ]
         )
 
-        if self.classifiers == "all":
+        if isinstance(self.classifiers, str) and self.classifiers == "all":
             self.classifiers = CLASSIFIERS
+        elif isinstance(self.classifiers, str) and self.classifiers == "quick":
+            self.classifiers = QUICK_CLASSIFIERS
         else:
             try:
                 temp_list = []
@@ -328,10 +345,11 @@ class LazyClassifier:
                     )
                 
                 if model.__name__=="LGBMClassifier":
-                    callbacks = [lightgbm.early_stopping(10, verbose=0), lightgbm.log_evaluation(period=0)]
-                    pipe.fit(X_train, y_train,callbacks=callbacks)
-                else:
-                    pipe.fit(X_train, y_train)
+                    # Only to keep LightGBM quiet. The callbacks that were passed here were
+                    # refused by Pipeline.fit (and early stopping has no evaluation set to
+                    # look at), so LightGBM was never in the tables.
+                    pipe.set_params(classifier__verbose=-1)
+                pipe.fit(X_train, y_train)
 
                 self.models[name] = pipe
                 y_pred = pipe.predict(X_test)
@@ -604,8 +622,10 @@ class LazyRegressor:
             ]
         )
 
-        if self.regressors == "all":
+        if isinstance(self.regressors, str) and self.regressors == "all":
             self.regressors = REGRESSORS
+        elif isinstance(self.regressors, str) and self.regressors == "quick":
+            self.regressors = QUICK_REGRESSORS
         else:
             try:
                 temp_list = []
@@ -633,10 +653,11 @@ class LazyRegressor:
                     )
 
                 if model.__name__=="LGBMRegressor":
-                    callbacks = [lightgbm.early_stopping(10, verbose=0), lightgbm.log_evaluation(period=0)]
-                    pipe.fit(X_train, y_train,callbacks=callbacks)
-                else:
-                    pipe.fit(X_train, y_train)
+                    # Only to keep LightGBM quiet. The callbacks that were passed here were
+                    # refused by Pipeline.fit (and early stopping has no evaluation set to
+                    # look at), so LightGBM was never in the tables.
+                    pipe.set_params(regressor__verbose=-1)
+                pipe.fit(X_train, y_train)
 
                 self.models[name] = pipe
                 y_pred = pipe.predict(X_test)
