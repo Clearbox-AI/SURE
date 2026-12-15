@@ -11,7 +11,8 @@ cdef numpy.ndarray[numpy.float32_t, ndim=1] gower_row(
     numpy.ndarray[numpy.uint32_t, ndim=2] Y_categoricals,
     numpy.ndarray[numpy.float32_t, ndim=2] Y_numericals, 
     numpy.ndarray[numpy.float32_t, ndim=1] numericals_ranges,
-    numpy.float32_t features_weight_sum
+    numpy.float32_t features_weight_sum,
+    numpy.ndarray Y_missing
     ):
     cdef numpy.ndarray[numpy.uint8_t, ndim=2] dist_x_Y_categoricals
     cdef numpy.ndarray[numpy.float32_t, ndim=1] dist_x_Y_categoricals_sum
@@ -23,7 +24,13 @@ cdef numpy.ndarray[numpy.float32_t, ndim=1] gower_row(
     dist_x_Y_categoricals_sum = dist_x_Y_categoricals.sum(axis=1).astype(numpy.float32)
 
     dist_x_Y_numericals = numpy.abs((x_numericals-Y_numericals)/numericals_ranges)
-    dist_x_Y_numericals = numpy.nan_to_num(dist_x_Y_numericals)
+    # A missing number against a present one is as far as two numbers can be (1), and two
+    # missing numbers are equal (0): the rule the categorical columns follow, where a missing
+    # value is a category of its own. nan_to_num alone made a missing number equal to
+    # every number.
+    dist_x_Y_numericals = numpy.where(
+        numpy.logical_xor(numpy.isnan(x_numericals), Y_missing), 1.0, numpy.nan_to_num(dist_x_Y_numericals)
+    ).astype(numpy.float32)
     dist_x_Y_numericals_sum = dist_x_Y_numericals.sum(axis=1).astype(numpy.float32)
     
     dist_x_Y = dist_x_Y_categoricals_sum + dist_x_Y_numericals_sum
@@ -48,13 +55,15 @@ def gower_matrix_c(
     cdef numpy.int32_t X_rows
     cdef numpy.ndarray[numpy.float32_t, ndim=1] dist_x_Y
     cdef numpy.ndarray[numpy.float32_t, ndim=1] distance_matrix
+    cdef numpy.ndarray Y_missing
 
     X_rows = X_categorical.shape[0]
     distance_matrix = numpy.zeros(X_rows, dtype=numpy.float32) 
+    Y_missing = numpy.isnan(Y_numerical)
 
     # per ogni istanza della matrice X
     for i in range(X_rows):
-        dist_x_Y = gower_row(X_categorical[i, :], X_numerical[i, :], Y_categorical, Y_numerical, numericals_ranges, features_weight_sum)
+        dist_x_Y = gower_row(X_categorical[i, :], X_numerical[i, :], Y_categorical, Y_numerical, numericals_ranges, features_weight_sum, Y_missing)
 
         if (fill_diagonal and first_index < 0):
             dist_x_Y[i] = 5.0

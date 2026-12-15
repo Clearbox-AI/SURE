@@ -208,3 +208,29 @@ def test_holdout_dcr_test_sees_a_leak():
     assert out["percentage"] > 60       # each cut keeps a quarter of the training rows
     same = holdout_dcr_test(synth, train.iloc[:400], train.iloc[:400], parallel=False, save_data=False)
     assert same["percentage"] == 50 and same["ties"] == 100 and same["draws"] == 1
+
+
+def test_dcr_missing_value_is_not_equal_to_everything():
+    """A missing number counted 0 against any number, a numeric column with one missing
+    value counted 0 for every pair of rows, and a missing category was equal to any
+    category the first table does not have: rows that share only their blanks were clones."""
+    real = pd.DataFrame({"x": [1.0, 2.0, 3.0, 4.0], "y": [10.0, 20.0, 30.0, np.nan], "c": ["a", "b", "a", "z"]})
+    synth = pd.DataFrame({"x": [np.nan, 2.0, 4.0], "y": [10.0, 20.0, np.nan], "c": ["a", None, "z"]})
+    dcr = distance_to_closest_record("other", synth, real, parallel=False, save_data=False)
+    assert dcr[0] == pytest.approx(1 / 3)       # (missing, 10, a) against (1, 10, a): x differs
+    assert dcr[1] == pytest.approx(1 / 3)       # (2, 20, missing) against (2, 20, b): c differs
+    assert dcr[2] == 0                          # (4, missing, z) is the fourth real row
+    assert number_of_dcr_equal_to_zero("other", dcr, save_data=False) == 1
+
+
+def test_dcr_without_missing_values_is_unchanged():
+    rng = np.random.default_rng(0)
+    frame = lambda k: pd.DataFrame({"x": rng.normal(size=k), "y": rng.integers(0, 50, k).astype(float),
+                                    "c": rng.choice(list("abcdef"), k)})
+    real, synth = frame(300), frame(200)
+    dcr = distance_to_closest_record("other", synth, real, parallel=False, save_data=False)
+    X = synth[["x", "y"]].to_numpy()[:, None, :]; Y = real[["x", "y"]].to_numpy()[None, :, :]
+    both = pd.concat([real, synth])
+    spans = (both[["x", "y"]].max() - both[["x", "y"]].min()).to_numpy()
+    gower = (np.abs(X - Y) / spans).sum(axis=2) + (synth["c"].to_numpy()[:, None] != real["c"].to_numpy()[None, :])
+    assert np.allclose(dcr, gower.min(axis=1) / 3, atol=1e-5)

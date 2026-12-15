@@ -1,5 +1,6 @@
 import pyximport
 import os
+import warnings as _warnings
 from multiprocessing import Pool
 
 import numpy  as np
@@ -213,7 +214,10 @@ def distance_to_closest_record(
 
         # Apply the encoder on all categorical columns at once
         # Categorical feature matrix of X (num_rows_X x num_cat_feat)
-        X_categorical = encoder.fit_transform(X_categorical).astype("uint32")
+        # Fitted on both tables: fitted on X alone, a value of Y that X does not have got
+        # the code of a missing value, and a missing value of X was "equal" to it.
+        encoder.fit(np.concatenate((X_categorical, Y_categorical)))
+        X_categorical = encoder.transform(X_categorical).astype("uint32")
         # Categorical feature matrix of Y (num_rows_Y x num_cat_feat)
         Y_categorical = encoder.transform(Y_categorical).astype("uint32")
     else:
@@ -230,9 +234,18 @@ def distance_to_closest_record(
     # I find the minimum and maximum for each numerical feature by concatenating X and Y, and then 
     # calculate the range by subtracting all the minimum values from the maximum values.
 
-    numericals_mins = np.amin(np.concatenate((X_numerical, Y_numerical)), axis=0)
-    numericals_maxs = np.amax(np.concatenate((X_numerical, Y_numerical)), axis=0)
-    numericals_ranges = numericals_maxs - numericals_mins
+    # Over the values that are present: with amin/amax one missing value made the range
+    # of its column NaN, and the whole column then counted 0 in every distance.
+    both_numerical = np.concatenate((X_numerical, Y_numerical))
+    if both_numerical.shape[1]:
+        with np.errstate(all="ignore"), _warnings.catch_warnings():
+            _warnings.simplefilter("ignore", RuntimeWarning)     # a column with no value at all
+            numericals_ranges = np.nanmax(both_numerical, axis=0) - np.nanmin(both_numerical, axis=0)
+        # a constant or an empty column: every difference is 0, any range will do
+        numericals_ranges[~(numericals_ranges > 0)] = 1.0
+    else:
+        numericals_ranges = np.zeros(0, dtype="float32")
+    numericals_ranges = numericals_ranges.astype("float32")
 
     X_rows = X.shape[0]
 
