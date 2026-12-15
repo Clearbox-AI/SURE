@@ -127,3 +127,44 @@ def test_utility_metrics_classification_roc_auc_with_text_labels():
                                                        classifiers=[LogisticRegression], save_data=False)
     auc = real["ROC AUC Real"].iloc[0]
     assert auc is not None and 0.9 < auc <= 1.0
+
+
+def test_detection_with_brackets_in_category_values():
+    """The one-hot column names carry the values of the data: "<50" or "[0, 10)" as a
+    category made XGBoost refuse the column names."""
+    from sure.utility import detection
+    rng = np.random.default_rng(0)
+    def frame(k, p):
+        return pd.DataFrame({"x": rng.normal(size=k),
+                             "band": rng.choice(["<50", "[50, 70)", ">=70"], size=k, p=p)})
+    out = detection(frame(300, [.5, .3, .2]), frame(300, [.2, .3, .5]), save_data=False)
+    assert 0 <= out["ROC_AUC"] <= 1
+    assert set(out["feature_importances"]) == {"x", "band"}
+
+
+def test_models_that_need_a_rows_by_rows_matrix_are_left_out():
+    from sure._lazypredict import REGRESSORS, CLASSIFIERS
+    names = {name for name, _ in REGRESSORS} | {name for name, _ in CLASSIFIERS}
+    assert not names & {"GaussianProcessRegressor", "KernelRidge", "GaussianProcessClassifier"}
+
+
+def test_quick_model_lists():
+    tr, sy, te = _small_frames()
+    X = lambda d: d[["x1", "x2"]]
+    regr = compute_utility_metrics_regr(X(tr), X(sy), X(te), tr["y_num"], sy["y_num"], te["y_num"],
+                                        regressors="quick", save_data=False)
+    y = lambda d: (d["y_cat"] == "yes").astype(int)      # XGBClassifier does not take text labels
+    clas = compute_utility_metrics_class(X(tr), X(sy), X(te), y(tr), y(sy), y(te),
+                                         classifiers="quick", save_data=False)
+    for tables, n in ((regr, 6), (clas, 5)):
+        assert len(tables[0]) == n and len(tables[1]) == n
+
+
+def test_lightgbm_is_in_the_tables():
+    """Its fit was called with arguments a Pipeline refuses; the error was swallowed."""
+    tr, sy, te = _small_frames()
+    X = lambda d: d[["x1", "x2"]]
+    regr = compute_utility_metrics_regr(X(tr), X(sy), X(te), tr["y_num"], sy["y_num"], te["y_num"], save_data=False)
+    clas = compute_utility_metrics_class(X(tr), X(sy), X(te), tr["y_cat"], sy["y_cat"], te["y_cat"], save_data=False)
+    assert "LGBMRegressor" in regr[0].index and "LGBMRegressor" in regr[1].index
+    assert "LGBMClassifier" in clas[0].index and "LGBMClassifier" in clas[1].index
