@@ -58,7 +58,8 @@ def get_extensions_paths(root_dir, exclude_files):
 
             file_path = os.path.join(root, filename)
 
-            if file_path in exclude_files:
+            # Compared with forward slashes: on Windows the path has backslashes.
+            if file_path.replace("\\", "/") in exclude_files:
                 continue
 
             if os.path.splitext(filename)[1] == ".pyx":
