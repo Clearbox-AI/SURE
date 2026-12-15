@@ -433,6 +433,12 @@ def validation_dcr_test(
                 path_to_json: str = ""
             ) -> float_type:
     """
+    .. note::
+        The 50% below holds only when the training and the validation set have the same number
+        of rows and no synthetic row is at the same distance from both. With an 80/20 split and
+        no leak the percentage is about 80; where many rows are identical it falls well under 50.
+        :func:`holdout_dcr_test` takes the three tables and corrects for both.
+
     - If the returned percentage is close to (or smaller than) 50%, then the synthetic datset's records are equally close to the original training set and to the validation set.
       In this casse the synthetic data does not allow to conjecture whether a record was or was not contained in the training dataset.
     - If the returned percentage is greater than 50%, then the synthetic datset's records are closer to the training set than to the validation set, indicating 
@@ -492,3 +498,103 @@ def validation_dcr_test(
     if save_data:
         _save_to_json("dcr_validation", dcr_validation, path_to_json)
     return dcr_validation
+
+def holdout_dcr_test(
+                synthetic: pd.DataFrame | pl.DataFrame | pl.LazyFrame,
+                train: pd.DataFrame | pl.DataFrame | pl.LazyFrame,
+                holdout: pd.DataFrame | pl.DataFrame | pl.LazyFrame,
+                n_draws: int = 10,
+                random_state: int = 0,
+                feature_weights: np.ndarray | List = None,
+                parallel: bool = True,
+                save_data: bool = True,
+                path_to_json: str = ""
+            ) -> Dict:
+    """
+    Share of synthetic rows that are closer to the training set than to a holdout set the
+    generator never saw, read against 50%.
+
+    It answers the same question as :func:`validation_dcr_test`, from the three tables instead
+    of two arrays of distances, and without the two effects that move that test away from 50%
+    when nothing has leaked:
+
+    - **Sizes.** The closest of 8,000 rows is closer than the closest of 2,000 for no other
+      reason than there being more of them: with an 80/20 split and no leak, about 80% of the
+      synthetic rows are closer to the training set. Here the larger of the two sets is cut
+      to the size of the smaller one, at random, ``n_draws`` times, and the results averaged.
+    - **Ties.** A synthetic row at the same distance from both sets (typically 0 from both,
+      in tables of few coarse columns where many real rows are identical) says nothing either
+      way. It counts as half, where :func:`validation_dcr_test` counts it as "not closer".
+
+    Parameters
+    ----------
+    synthetic, train, holdout : pd.DataFrame, pl.DataFrame or pl.LazyFrame
+        The synthetic table, the rows the generator was trained on and the rows kept out of
+        its training. Same columns in the three.
+    n_draws : int
+        Number of random cuts of the larger set, by default 10. Not used when the two sets
+        have the same number of rows.
+    random_state : int
+        Seed of the cuts, by default 0.
+    feature_weights, parallel
+        As in :func:`distance_to_closest_record`.
+    save_data : bool
+        If True, saves the result into the JSON file used to generate the final report.
+    path_to_json : str
+        Path to the JSON file used to generate the final report.
+
+    Returns
+    -------
+    dict
+        ``percentage``: share closer to training plus half the ties, 0-100. About 50 when
+        the synthetic rows are as close to the rows the generator saw as to rows it did not
+        see; above 50 when they are closer to the rows it saw.
+        ``closer_to_train``, ``ties``, ``closer_to_holdout``: the three shares, 0-100.
+        ``std``: standard deviation of ``percentage`` over the draws.
+        ``rows_compared``: rows of each set in every comparison; ``draws``; ``warnings``.
+    """
+    synthetic, train, holdout = (_polars_to_pandas(d) for d in (synthetic, train, holdout))
+    if len(train) == 0 or len(holdout) == 0 or len(synthetic) == 0:
+        raise ValueError("The synthetic, training and holdout tables must all have rows.")
+    size = min(len(train), len(holdout))
+    draws = 1 if len(train) == len(holdout) else max(1, int(n_draws))
+    rng = np.random.default_rng(random_state)
+
+    def dcr(name, table):
+        # copies: distance_to_closest_record changes the tables it is given
+        return np.asarray(distance_to_closest_record(name, synthetic.copy(), table.copy(),
+                                                     feature_weights=feature_weights,
+                                                     parallel=parallel, save_data=False))
+    def cut(table):
+        return table if len(table) == size else table.iloc[np.sort(rng.choice(len(table), size, replace=False))]
+
+    fixed_train = dcr("synth_train", train) if len(train) == size else None
+    fixed_holdout = dcr("synth_val", holdout) if len(holdout) == size else None
+    closer, ties = [], []
+    for _ in range(draws):
+        d_train = fixed_train if fixed_train is not None else dcr("synth_train", cut(train))
+        d_holdout = fixed_holdout if fixed_holdout is not None else dcr("synth_val", cut(holdout))
+        tie = np.isclose(d_train, d_holdout, rtol=0.0, atol=1e-12)
+        closer.append(float(((d_train < d_holdout) & ~tie).mean() * 100))
+        ties.append(float(tie.mean() * 100))
+    per_draw = np.array(closer) + np.array(ties) / 2
+
+    warnings = ""
+    if size < 100:
+        warnings = f"Only {size} rows in the smaller of the two sets: the percentage is unstable."
+    elif np.mean(ties) > 50:
+        warnings = (f"{np.mean(ties):.0f}% of the synthetic rows are at the same distance from both sets (ties): "
+                    "on these columns the test can say little.")
+    result = {
+        "percentage": round(float(per_draw.mean()), 4),
+        "closer_to_train": round(float(np.mean(closer)), 4),
+        "ties": round(float(np.mean(ties)), 4),
+        "closer_to_holdout": round(float(100 - np.mean(closer) - np.mean(ties)), 4),
+        "std": round(float(per_draw.std()), 4),
+        "rows_compared": int(size),
+        "draws": int(draws),
+        "warnings": warnings,
+    }
+    if save_data:
+        _save_to_json("dcr_validation", result, path_to_json)
+    return result

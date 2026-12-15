@@ -168,3 +168,43 @@ def test_lightgbm_is_in_the_tables():
     clas = compute_utility_metrics_class(X(tr), X(sy), X(te), tr["y_cat"], sy["y_cat"], te["y_cat"], save_data=False)
     assert "LGBMRegressor" in regr[0].index and "LGBMRegressor" in regr[1].index
     assert "LGBMClassifier" in clas[0].index and "LGBMClassifier" in clas[1].index
+
+
+def _holdout_frames(n_train, n_holdout, seed=0, coarse=False):
+    rng = np.random.default_rng(seed)
+    def frame(k):
+        if coarse:   # few values per column: most rows are identical to another row
+            return pd.DataFrame({"a": rng.integers(0, 3, k).astype(float), "b": rng.choice(["x", "y", "z"], k)})
+        return pd.DataFrame({"a": rng.normal(size=k), "b": rng.normal(size=k), "c": rng.choice(["x", "y", "z"], k)})
+    return frame(n_train), frame(n_holdout), frame(n_train)
+
+
+@pytest.mark.parametrize("coarse", [False, True])
+def test_holdout_dcr_test_is_50_without_a_leak(coarse):
+    """Synthetic rows drawn independently of both sets, 80/20 split: validation_dcr_test
+    answers about 80 (sizes) or, where every synthetic row is at distance 0 from both sets,
+    100 and "exact copy of the training dataset"; the answer is 50."""
+    from sure.privacy import holdout_dcr_test
+    train, holdout, synth = _holdout_frames(1600, 400, coarse=coarse)
+    out = holdout_dcr_test(synth, train, holdout, parallel=False, save_data=False)
+    assert 44 < out["percentage"] < 56
+    assert out["rows_compared"] == 400 and out["draws"] == 10
+    assert abs(out["closer_to_train"] + out["ties"] + out["closer_to_holdout"] - 100) < 0.01
+    old = validation_dcr_test(
+        distance_to_closest_record("synth_train", synth.copy(), train.copy(), parallel=False, save_data=False),
+        distance_to_closest_record("synth_val", synth.copy(), holdout.copy(), parallel=False, save_data=False),
+        save_data=False)["percentage"]
+    assert (old == 100) if coarse else (old > 70)
+    assert ("ties" in out["warnings"]) == coarse
+
+
+def test_holdout_dcr_test_sees_a_leak():
+    """Synthetic rows that are training rows with a little noise are closer to the training set."""
+    from sure.privacy import holdout_dcr_test
+    train, holdout, _ = _holdout_frames(1600, 400)
+    synth = train.sample(800, random_state=1).reset_index(drop=True)
+    synth["a"] = synth["a"] + np.random.default_rng(2).normal(scale=1e-3, size=len(synth))
+    out = holdout_dcr_test(synth, train, holdout, parallel=False, save_data=False)
+    assert out["percentage"] > 60       # each cut keeps a quarter of the training rows
+    same = holdout_dcr_test(synth, train.iloc[:400], train.iloc[:400], parallel=False, save_data=False)
+    assert same["percentage"] == 50 and same["ties"] == 100 and same["draws"] == 1
