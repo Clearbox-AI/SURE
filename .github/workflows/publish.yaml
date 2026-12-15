@@ -1,4 +1,8 @@
-name: Publish Libraty to PyPI
+# On every push to main: builds the installable packages (wheels) for Linux,
+# Windows and macOS, Python 3.10 to 3.14, runs the tests on each, and only if
+# all three systems pass uploads them to PyPI. Files already on PyPI are
+# skipped, so a push that does not change the version uploads nothing new.
+name: Publish Library to PyPI
 
 on:
   push:
@@ -6,88 +10,52 @@ on:
       - main
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-
+  wheels:
+    name: Build and test on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
-        include:
-          - python-version: "3.10"
-            python-path: "/opt/python/cp310-cp310/bin"
-          - python-version: "3.11"
-            python-path: "/opt/python/cp311-cp311/bin"
-          - python-version: "3.12"
-            python-path: "/opt/python/cp312-cp312/bin"
+        os: [ubuntu-latest, windows-latest, macos-latest]
 
     steps:
-    - name: Checkout repository
-      uses: actions/checkout@v2
+      - uses: actions/checkout@v4
 
-    - name: Set up Python for tests
-      uses: actions/setup-python@v2
-      with:
-        python-version: ${{ matrix.python-version }}
+      - name: OpenMP for xgboost and lightgbm (macOS)
+        if: runner.os == 'macOS'
+        run: brew install libomp
 
-    - name: Install test dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install -r requirements.txt
-        pip install pytest
+      - name: Build and test wheels
+        uses: pypa/cibuildwheel@v4.4.0
+        env:
+          CIBW_BUILD: "cp310-* cp311-* cp312-* cp313-* cp314-*"
+          CIBW_SKIP: "*-musllinux_* *-win32 *_i686 *t-*"
+          CIBW_ARCHS_MACOS: "universal2"
+          # The Intel half of a macOS wheel is not tested on the Apple-chip runner.
+          CIBW_TEST_SKIP: "*-macosx_universal2:x86_64"
+          CIBW_TEST_REQUIRES: "pytest"
+          CIBW_TEST_COMMAND: "pytest {project}/tests"
 
-    - name: Build Python wheels
-      run: |
-        python setup.py bdist_wheel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.os }}
+          path: wheelhouse/*.whl
 
-    - name: Install wheel
-      run: |
-        pip install dist/*.whl
-    - name: Run tests
-      run: |
-        pytest tests/
+  publish:
+    name: Upload to PyPI
+    needs: wheels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: dist
 
-    - name: Set up Docker Buildx
-      uses: docker/setup-buildx-action@v1
-
-    - name: Set up QEMU
-      uses: docker/setup-qemu-action@v1
-
-    - name: Build Docker image
-      run: |
-        docker build -t my-python-wheels .
-
-    - name: Run build script in Docker container
-      run: |
-        docker run --rm \
-          -e PYTHON_VERSION=${{ matrix.python-version }} \
-          -e PYTHON_PATH=${{ matrix.python-path }} \
-          -v ${{ github.workspace }}:/io \
-          my-python-wheels /build_wheel.sh
-
-    # - name: Check if version exists on PyPI
-    #   id: check-version
-    #   run: |
-    #     PACKAGE_NAME=$(python setup.py --name)
-    #     PACKAGE_VERSION=$(python setup.py --version)
-    #     if curl --silent -f https://pypi.org/project/${PACKAGE_NAME}/${PACKAGE_VERSION}/; then
-    #       echo "Version ${PACKAGE_VERSION} already exists on PyPI."
-    #       echo "already_published=true" >> $GITHUB_ENV
-    #     else
-    #       echo "Version ${PACKAGE_VERSION} does not exist on PyPI."
-    #       echo "already_published=false" >> $GITHUB_ENV
-    #     fi
-
-    # - name: Upload Python wheels as artifacts
-    #   uses: actions/upload-artifact@v4
-    #   with:
-    #     name: python-wheels
-    #     path: dist/*.whl
-
-    - name: Publish wheels to PyPI
-      # if: env.already_published == 'false'
-      uses: pypa/gh-action-pypi-publish@v1.4.2
-      with:
-        user: __token__
-        password: ${{ secrets.PYPI_TOKEN }}
-
-
+      - name: Publish on PyPI
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_TOKEN }}
+        run: |
+          pip install twine
+          twine upload --skip-existing dist/*.whl
