@@ -94,7 +94,7 @@ class ClassificationGarden:
     predictions : bool, optional
         Whether to return predictions along with model performance, by default False.
     classifiers : str or list, optional
-        List of classifiers to use, or "all" for using all available classifiers, by default "all".
+        List of classifiers to use, "all" for all available classifiers, or "quick" for a short list that scales to large tables, by default "all".
 
     :meta private:
     """
@@ -171,7 +171,7 @@ class RegressionGarden():
     predictions : bool, optional
         Whether to return predictions along with model performance, by default False.
     regressors : str or list, optional
-        List of regressors to use, or "all" for using all available regressors, by default "all".
+        List of regressors to use, "all" for all available regressors, or "quick" for a short list that scales to large tables, by default "all".
 
     :meta private:
     """
@@ -265,7 +265,7 @@ def compute_utility_metrics_class(
     custom_metric : Callable, optional
         Custom metric for model evaluation, by default None.
     classifiers : List[Callable], optional
-        List of classifiers to use, or "all" for all available classifiers, by default "all".
+        List of classifiers to use, "all" for all available classifiers, or "quick" for a short list that scales to large tables, by default "all".
     predictions : bool, optional
         If True, returns predictions along with model performance, by default False.
     save_data : bool
@@ -372,7 +372,7 @@ def compute_utility_metrics_regr(
     custom_metric : Callable, optional
         Custom metric for model evaluation, by default None.
     regressors : List[Callable], optional
-        List of regressors to use, or "all" for all available regressors, by default "all".
+        List of regressors to use, "all" for all available regressors, or "quick" for a short list that scales to large tables, by default "all".
     predictions : bool, optional
         If True, returns predictions along with model performance, by default False.
     save_data : bool
@@ -822,6 +822,12 @@ def detection(
         test_size=0.33, 
         random_state=42
     )
+
+    # As arrays: XGBoost refuses column names containing "[", "]" or "<", and the names of
+    # the one-hot columns contain the values of the data (a category "<50", "[0, 10)").
+    # The importances below are read by position, the names are not needed.
+    X_train, X_test = _to_numpy(X_train), _to_numpy(X_test)
+    y_train, y_test = _to_numpy(y_train).ravel(), _to_numpy(y_test).ravel()
 
     model = xgb.XGBClassifier(max_depth=3, n_estimators=50, use_label_encoder=False, eval_metric="logloss")
     model.fit(X_train, y_train)
