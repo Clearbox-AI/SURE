@@ -7,11 +7,11 @@ from Cython.Build import cythonize
 from Cython.Distutils import build_ext
 
 # Read the content of the README.md for the long_description metadata
-with open("README.md", "r") as readme:
+with open("README.md", "r", encoding="utf-8") as readme:
     long_description = readme.read()
 
 # Parse the requirements.txt file to get a list of dependencies
-with open("requirements.txt") as f:
+with open("requirements.txt", encoding="utf-8") as f:
     requirements = f.read().splitlines()
 
 # List of files to exclude from Cythonization

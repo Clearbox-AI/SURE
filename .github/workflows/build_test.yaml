@@ -22,12 +22,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: OpenMP for xgboost and lightgbm (macOS)
+        if: runner.os == 'macOS'
+        run: brew install libomp
+
       - name: Build and test wheels
         uses: pypa/cibuildwheel@v4.4.0
         env:
           CIBW_BUILD: "cp310-* cp311-* cp312-* cp313-* cp314-*"
           CIBW_SKIP: "*-musllinux_* *-win32 *_i686 *t-*"
           CIBW_ARCHS_MACOS: "universal2"
+          # The Intel half of a macOS wheel is not tested on the Apple-chip runner.
+          CIBW_TEST_SKIP: "*-macosx_universal2:x86_64"
           CIBW_TEST_REQUIRES: "pytest"
           CIBW_TEST_COMMAND: "pytest {project}/tests"
 
