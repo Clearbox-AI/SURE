@@ -81,10 +81,11 @@ def dcr_stats_table(train_stats, val_stats=None):
         The function outputs a table using Streamlit.
     """
     df1 = pd.DataFrame.from_dict(train_stats, orient='index', columns=['Synth-Train'])
+    merged_df = df1
     if val_stats:
         df2 = pd.DataFrame.from_dict(val_stats, orient='index', columns=['Synth-Val'])
-    # Merge the train and val DataFrames
-    merged_df = pd.concat([df1, df2], axis=1)
+        # Merge the train and val DataFrames
+        merged_df = pd.concat([df1, df2], axis=1)
     st.table(merged_df)
 
 @st.cache_data
@@ -167,17 +168,20 @@ def main():
     with col1:
         if "dcr_synth_train_stats" in st.session_state:
             dcr_stats_table(st.session_state["dcr_synth_train_stats"], 
-                            st.session_state["dcr_synth_val_stats"])
+                            st.session_state.get("dcr_synth_val_stats"))  # only with a holdout set
     with col2:
         if "dcr_validation" in st.session_state:
             dcr_validation(st.session_state["dcr_validation"],
-                            st.session_state["dcr_synth_train_num_of_zeros"], 
-                            st.session_state["dcr_synth_val_num_of_zeros"])
+                            st.session_state.get("dcr_synth_train_num_of_zeros"), 
+                            st.session_state.get("dcr_synth_val_num_of_zeros"))
+        elif st.session_state.get("dcr_synth_train_num_of_zeros") is not None:
+            st.metric("Clones Synth-Train", st.session_state["dcr_synth_train_num_of_zeros"],
+                      help="The number of rows of the synthetic dataset that have an identical match in the training dataset.")
         
     # Synth-train DCR and synth-validation DCR histograms
     if "dcr_synth_train" in st.session_state:
         plot_DCR(st.session_state["dcr_synth_train"], 
-                    st.session_state["dcr_synth_val"])
+                    st.session_state.get("dcr_synth_val"))
     
     st.divider()
 
